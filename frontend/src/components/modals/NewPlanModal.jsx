@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { 
   Modal, 
   Box, 
@@ -9,12 +9,13 @@ import {
   Radio,
   CircularProgress,
   Alert,
-  IconButton
+  IconButton,
+  Backdrop
 } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close'; // Importamos el ícono de la "X"
+import CloseIcon from '@mui/icons-material/Close';
 import PreferenceForm from './PreferenceForm';
 import { useTranslation } from 'react-i18next';
-import { cancelProcess } from '../../services/api';
+import { generateRecipeSync } from '../../services/api'; // Importamos la función síncrona
 
 const modalStyle = {
   position: 'absolute',
@@ -33,11 +34,10 @@ const modalStyle = {
 const NewPlanModal = ({ 
   open, 
   onClose, 
-  onGenerate,
-  onManualSearch, // Nueva prop para búsqueda manual
+  onManualSearch,
   isReplace = false
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [personalized, setPersonalized] = useState(true);
   const [preferences, setPreferences] = useState({
     foods: [],
@@ -53,29 +53,9 @@ const NewPlanModal = ({
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState(null);
-  const [processId, setProcessId] = useState(null);
-
-  // Restablecer el formulario a los valores iniciales
-  const resetForm = () => {
-    setPersonalized(true);
-    setPreferences({
-      foods: [],
-      budget: "",
-      time: "",
-      condition: "none",
-      preference: "none",
-      people: 1,
-      plan_type: "single",
-      meal_type: "",
-      region: ""
-    });
-    setErrors({});
-    setSubmitError(null);
-    setProcessId(null);
-  };
 
   const validateForm = () => {
-    if (!personalized) return true; // No requiere validación si no es personalizado
+    if (!personalized) return true;
     
     const newErrors = {};
     
@@ -105,75 +85,92 @@ const NewPlanModal = ({
     return Object.keys(newErrors).length === 0;
   };
 
-  // Llamada para generar recetas
+  const consultRecipe = useCallback(async (requestData) => {
+    setLoading(true);
+    
+    try {
+      // Usamos la función síncrona generateRecipeSync
+      const recetas = await generateRecipeSync({
+        ...requestData,
+        language: i18n.language
+      });
+
+      if (!recetas || recetas.length === 0) {
+        throw new Error('No se encontraron recetas');
+      }
+
+      return recetas;
+    } catch (error) {
+      console.error("Error al generar recetas:", error);
+      setSubmitError(t('generation_error'));
+      throw error;
+    } finally {
+      setLoading(false);
+    }
+  }, [i18n.language, t]);
+
   const handleSubmit = async () => {
     if (personalized && !validateForm()) {
       setSubmitError(t('fix_errors'));
       return;
     }
-
+    
     setLoading(true);
     setSubmitError(null);
-
+    
     try {
       if (personalized) {
-        const { process_id } = await onGenerate(preferences);  // Desestructurar recetas y process_id
-        setProcessId(process_id);  // Almacenar el process_id para futuras cancelaciones
+        const recetas = await consultRecipe(preferences);
+        console.log('Recetas generadas:', recetas);
+        // Aquí puedes manejar las recetas generadas
+        // Por ejemplo: onRecipesGenerated(recetas);
       } else {
-        onManualSearch();  // Llamar a la función de búsqueda manual
+        onManualSearch();
       }
       onClose();
     } catch (error) {
-      console.error('Error generating recipes:', error);
+      console.error('Error en el proceso:', error);
       setSubmitError(t('generation_error'));
     } finally {
       setLoading(false);
     }
   };
 
-  // Llamada para cancelar el proceso
-  const handleCancelProcess = async () => {
-    if (processId) {
-      try {
-        await cancelProcess(processId);  // Llamar a la función de cancelación
-        console.log('Proceso cancelado');
-      } catch (error) {
-        console.error('Error al cancelar el proceso:', error);
-      }
-    }
-  };
-
-  // Cerrar el modal y cancelar el proceso si está en ejecución
   const handleCloseClick = () => {
-    if (loading && processId) {
-      console.log('Cancelando el proceso...');
-      handleCancelProcess();  // Intentar cancelar el proceso
+    if (!loading) {
+      onClose();
     }
-    resetForm();  // Restablecer el formulario al cerrar el modal
-    onClose();  // Cerrar el modal
   };
 
   return (
     <Modal 
-      open={open} 
-      onClose={() => {}} // Prevenimos el cierre haciendo clic fuera del modal
-      closeAfterTransition // Agregar para que cierre solo después de la animación
+      open={open}
+      onClose={loading ? undefined : onClose}
+      closeAfterTransition
+      BackdropComponent={Backdrop}
+      BackdropProps={{
+        sx: { 
+          backgroundColor: 'rgba(0, 0, 0, 0.5)',
+          pointerEvents: loading ? 'none' : 'auto'
+        }
+      }}
     >
       <Box sx={modalStyle}>
-        {/* Botón de cierre con "X" */}
-        <IconButton 
-          edge="end" 
-          color="inherit" 
-          onClick={handleCloseClick} 
-          sx={{
-            position: 'absolute',
-            top: 8,
-            right: 8,
-            zIndex: 1
-          }}
-        >
-          <CloseIcon />
-        </IconButton>
+        {!loading && (
+          <IconButton 
+            edge="end" 
+            color="inherit" 
+            onClick={handleCloseClick}
+            sx={{
+              position: 'absolute',
+              top: 8,
+              right: 8,
+              zIndex: 1
+            }}
+          >
+            <CloseIcon />
+          </IconButton>
+        )}
 
         <Typography variant="h6" gutterBottom>
           {isReplace ? t('replace_recipe') : t('new_plan')}
@@ -186,6 +183,7 @@ const NewPlanModal = ({
           onChange={e => setPersonalized(e.target.value === 'true')}
           row
           sx={{ mb: 2 }}
+          disabled={loading}
         >
           <FormControlLabel 
             value={true} 
@@ -204,6 +202,7 @@ const NewPlanModal = ({
             preferences={preferences} 
             setPreferences={setPreferences}
             errors={errors}
+            disabled={loading}
           />
         ) : (
           <Typography variant="body1" sx={{ mb: 2 }}>
@@ -225,9 +224,30 @@ const NewPlanModal = ({
           fullWidth
           disabled={loading}
         >
-          {loading ? <CircularProgress size={24} /> : 
-            personalized ? t('generate_recipes') : t('browse_recipes')}
+          {loading ? (
+            <>
+              <CircularProgress size={24} sx={{ mr: 1 }} />
+              {t('generating_recipes')}
+            </>
+          ) : personalized ? t('generate_recipes') : t('browse_recipes')}
         </Button>
+
+        {loading && (
+          <Box sx={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(255, 255, 255, 0.7)',
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            zIndex: 1
+          }}>
+            <CircularProgress />
+          </Box>
+        )}
       </Box>
     </Modal>
   );

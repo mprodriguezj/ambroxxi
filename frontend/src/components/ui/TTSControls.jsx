@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { IconButton, Tooltip, Box } from '@mui/material';
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import PauseIcon from '@mui/icons-material/Pause';
@@ -10,56 +10,93 @@ const TTSControls = ({ text, lang, sx }) => {
   const { t } = useTranslation();
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
-  const [utterance, setUtterance] = useState(null);
+  const utteranceRef = useRef(null);
+  const synthRef = useRef(null);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
-    // Eliminamos la declaración innecesaria de synth aquí
-    
-    const handleUtteranceEnd = () => {
-      setIsSpeaking(false);
-      setIsPaused(false);
-    };
-
-    if (utterance) {
-      utterance.onend = handleUtteranceEnd;
-    }
+    synthRef.current = window.speechSynthesis;
+    isMountedRef.current = true;
 
     return () => {
-      if (utterance) {
-        utterance.onend = null;
+      isMountedRef.current = false;
+      if (synthRef.current) {
+        synthRef.current.cancel();
       }
     };
-  }, [utterance]);
+  }, []);
+
+  useEffect(() => {
+    // Cancelar la reproducción anterior cuando cambia el texto
+    if (synthRef.current && synthRef.current.speaking) {
+      synthRef.current.cancel();
+    }
+    setIsSpeaking(false);
+    setIsPaused(false);
+  }, [text]);
 
   const handleSpeak = () => {
-    // Usamos window.speechSynthesis directamente
+    if (!synthRef.current || !text) return;
+
     if (isSpeaking && isPaused) {
-      window.speechSynthesis.resume();
+      synthRef.current.resume();
       setIsPaused(false);
       return;
     }
 
-    if (utterance) {
-      window.speechSynthesis.cancel();
+    // Cancelar cualquier reproducción en curso
+    if (synthRef.current.speaking || synthRef.current.paused) {
+      synthRef.current.cancel();
     }
 
     const newUtterance = new SpeechSynthesisUtterance(text);
     newUtterance.lang = lang || 'es-ES';
     newUtterance.rate = 0.9;
-    
-    setUtterance(newUtterance);
-    window.speechSynthesis.speak(newUtterance);
+
+    newUtterance.onend = () => {
+      if (isMountedRef.current) {
+        setIsSpeaking(false);
+        setIsPaused(false);
+      }
+    };
+
+    newUtterance.onerror = (event) => {
+      // Solo mostrar errores que no sean 'interrupted'
+      if (event.error !== 'interrupted') {
+        console.error('Error en speech synthesis:', event);
+      }
+      if (isMountedRef.current) {
+        setIsSpeaking(false);
+        setIsPaused(false);
+      }
+    };
+
+    newUtterance.onboundary = () => {
+      // Opcional: para seguimiento de progreso
+    };
+
+    utteranceRef.current = newUtterance;
+    synthRef.current.speak(newUtterance);
     setIsSpeaking(true);
     setIsPaused(false);
   };
 
   const handlePause = () => {
-    window.speechSynthesis.pause();
-    setIsPaused(true);
+    if (!synthRef.current) return;
+    
+    if (synthRef.current.paused) {
+      synthRef.current.resume();
+      setIsPaused(false);
+    } else {
+      synthRef.current.pause();
+      setIsPaused(true);
+    }
   };
 
   const handleStop = () => {
-    window.speechSynthesis.cancel();
+    if (!synthRef.current) return;
+    
+    synthRef.current.cancel();
     setIsSpeaking(false);
     setIsPaused(false);
   };
@@ -71,6 +108,7 @@ const TTSControls = ({ text, lang, sx }) => {
           onClick={handleSpeak} 
           color="primary"
           aria-label={t('read_aloud')}
+          disabled={!text}
         >
           {isSpeaking && isPaused ? <PlayArrowIcon /> : <VolumeUpIcon />}
         </IconButton>
@@ -82,6 +120,7 @@ const TTSControls = ({ text, lang, sx }) => {
             <IconButton 
               onClick={handlePause}
               aria-label={isPaused ? t('resume') : t('pause')}
+              disabled={!text}
             >
               {isPaused ? <PlayArrowIcon /> : <PauseIcon />}
             </IconButton>
@@ -91,6 +130,7 @@ const TTSControls = ({ text, lang, sx }) => {
             <IconButton 
               onClick={handleStop}
               aria-label={t('stop')}
+              disabled={!text}
             >
               <StopIcon />
             </IconButton>

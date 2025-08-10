@@ -4,39 +4,22 @@ import { useTranslation } from 'react-i18next';
 import RecipeContext from '../contexts/RecipeContext';
 import RecipeCard from '../components/dashboard/RecipeCard';
 import NewPlanModal from '../components/modals/NewPlanModal';
-import { fetchRecipes } from '../services/gemmaService';
 import { useNavigate } from 'react-router-dom';
 
 const HomePage = () => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const { 
     activeRecipes, 
-    addActiveRecipe, 
     toggleFavorite,
     removeRecipe,
-    moveToHistory, // Obtener la función desde el contexto
+    moveToHistory,  // Funciones del contexto
   } = useContext(RecipeContext);
   
   const [modalOpen, setModalOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading] = useState(false);
 
-  const handleGenerateRecipes = async (preferences) => {
-    setLoading(true);
-    try {
-      const newRecipes = await fetchRecipes(preferences, { language: i18n.language });
-      console.log('Recetas recibidas:', newRecipes);  // Verifica los datos de la respuesta
-      newRecipes.forEach(recipe => {
-        addActiveRecipe(recipe);  // Asegura que agregue y no reemplace
-      });
-    } catch (error) {
-      console.error('Error generating recipes:', error);
-      throw new Error(t('generation_error'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  // Acción de búsqueda manual (cuando el usuario quiera explorar recetas)
   const handleManualSearch = () => {
     navigate('/browse');
   };
@@ -51,7 +34,7 @@ const HomePage = () => {
         <Button 
           variant="contained" 
           color="primary" 
-          onClick={() => setModalOpen(true)}
+          onClick={() => setModalOpen(true)}  // Abre el modal
           disabled={loading}
           sx={{ mt: 1 }}
         >
@@ -59,14 +42,14 @@ const HomePage = () => {
         </Button>
       </Box>
 
+      {/* Modal para generar nuevas recetas */}
       <NewPlanModal 
         open={modalOpen} 
         onClose={() => setModalOpen(false)} 
-        onGenerate={handleGenerateRecipes}
-        onManualSearch={handleManualSearch}
-        isReplace={false}
+        onManualSearch={handleManualSearch}  // Pasa el método de búsqueda manual
       />
       
+      {/* Mostrar las recetas activas */}
       {activeRecipes.length === 0 ? (
         <Typography variant="body1" sx={{ textAlign: 'center', py: 4 }}>
           {t('no_active_recipes')}
@@ -78,9 +61,9 @@ const HomePage = () => {
               <RecipeCard 
                 recipe={recipe}
                 isActive={true}                     
-                onComplete={() => moveToHistory(recipe.id)}
-                onFavorite={() => toggleFavorite(recipe.id)} 
-                onRemove={removeRecipe}
+                onComplete={() => moveToHistory(recipe.id)}  // Mover a historial
+                onFavorite={() => toggleFavorite(recipe.id)}  // Marcar como favorito
+                onRemove={removeRecipe}  // Eliminar receta
               />
             </Grid>
           ))}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext, useCallback } from 'react';
+import React, { useState, useContext, useCallback } from 'react';
 import {
   Container,
   Grid,
@@ -13,12 +13,12 @@ import {
 import { useTranslation } from 'react-i18next';
 import RecipeCard from '../components/dashboard/RecipeCard';
 import RecipeContext from '../contexts/RecipeContext';
-import { fetchRecipes } from '../services/gemmaService';
+import { fetchRecipesSync } from '../services/gemmaService';
 
 const BrowsePage = () => {
   const { t, i18n } = useTranslation();
   const { activeRecipes, addToActiveRecipes } = useContext(RecipeContext);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false); // Cambiado a false inicialmente
   const [displayedRecipes, setDisplayedRecipes] = useState([]);
   const [page, setPage] = useState(1);
   const [hasMore] = useState(true);
@@ -28,6 +28,7 @@ const BrowsePage = () => {
     message: '',
     severity: 'success'
   });
+  const [hasSearched, setHasSearched] = useState(false); // Nuevo estado para controlar si se ha realizado una búsqueda
 
   const handleCloseSnackbar = (event, reason) => {
     if (reason === 'clickaway') {
@@ -40,41 +41,53 @@ const BrowsePage = () => {
   const loadRecipes = useCallback(async () => {
     setLoading(true);
     try {
-      const requestData = {
-        foods: [],  // Array vacío
-        budget: "", // String vacío
-        time: "",   // String vacío
-        condition: "",  // String vacío
-        preference: "",  // String vacío
-        people: 1,  // Valor por defecto
-        plan_type: "single",  // Valor por defecto
-        meal_type: "",  // String vacío
-        region: "",  // String vacío
-        language: i18n.language  // Obtener el idioma actual
-      };
+      const requestData = searchTerm 
+        ? {
+            foods: searchTerm.split(' ').filter(word => word.trim() !== ''),
+            budget: "",
+            time: "",
+            condition: "",
+            preference: "",
+            people: 1,
+            plan_type: "single",
+            meal_type: "",
+            region: "",
+            language: i18n.language
+          }
+        : {
+            foods: [],
+            budget: "",
+            time: "",
+            condition: "",
+            preference: "",
+            people: 1,
+            plan_type: "single",
+            meal_type: "",
+            region: "",
+            language: i18n.language
+          };
 
-      const response = await fetchRecipes(requestData, { language: i18n.language });
+      const recetas = await fetchRecipesSync(requestData, { language: i18n.language });
 
-      // Filtra las recetas activas, no mostrar las recetas que ya están en activeRecipes
-      const filtered = response.filter(r => !activeRecipes.some(a => a.id === r.id));
-
+      const filtered = recetas.filter(r => !activeRecipes.some(a => a.id === r.id));
       setDisplayedRecipes(filtered);
     } catch (error) {
       console.error("Error:", error);
+      setSnackbar({
+        open: true,
+        message: t('error_loading_recipes'),
+        severity: 'error'
+      });
     } finally {
       setLoading(false);
     }
-  }, [activeRecipes, i18n.language]);
-
-  useEffect(() => {
-    loadRecipes();
-  }, [loadRecipes]);
+  }, [activeRecipes, i18n.language, searchTerm, t]);
 
   // Manejar activación de receta
   const handleActivateRecipe = async (recipe) => {
     try {
-      await addToActiveRecipes(recipe);  // Asegúrate de que esta función actualiza el estado correctamente
-      setDisplayedRecipes(prev => prev.filter(r => r.id !== recipe.id));  // Elimina la receta de la vista de "browse"
+      await addToActiveRecipes(recipe);
+      setDisplayedRecipes(prev => prev.filter(r => r.id !== recipe.id));
       setSnackbar({
         open: true,
         message: t('recipe_activated'),
@@ -90,12 +103,25 @@ const BrowsePage = () => {
     }
   };
 
-  // Manejar búsqueda
-  const handleSearchChange = (e) => {
-    const newSearch = e.target.value;
-    setSearchTerm(newSearch);
+  // Manejar búsqueda al presionar el botón
+  const handleSearch = () => {
+    if (searchTerm.trim() === '') return;
+    
+    setHasSearched(true);
     setPage(1);
     loadRecipes();
+  };
+
+  // Manejar cambio en el campo de búsqueda
+  const handleSearchChange = (e) => {
+    setSearchTerm(e.target.value);
+  };
+
+  // Manejar tecla Enter en el campo de búsqueda
+  const handleKeyPress = (e) => {
+    if (e.key === 'Enter' && searchTerm.trim() !== '') {
+      handleSearch();
+    }
   };
 
   // Cargar más recetas
@@ -111,18 +137,31 @@ const BrowsePage = () => {
         {t('browse_recipes')}
       </Typography>
 
-      <Box sx={{ mb: 3 }}>
+      <Box sx={{ mb: 3, display: 'flex', gap: 2 }}>
         <TextField
           label={t('search_recipes')}
           variant="outlined"
           fullWidth
           value={searchTerm}
           onChange={handleSearchChange}
+          onKeyPress={handleKeyPress}
           disabled={loading}
         />
+        <Button 
+          variant="contained" 
+          onClick={handleSearch}
+          disabled={loading || searchTerm.trim() === ''}
+          sx={{ minWidth: 120 }}
+        >
+          {t('search')}
+        </Button>
       </Box>
 
-      {loading ? (
+      {!hasSearched ? (
+        <Typography variant="body1" sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
+          {t('enter_search_terms')}
+        </Typography>
+      ) : loading ? (
         <Box display="flex" justifyContent="center" py={4}>
           <CircularProgress />
         </Box>
